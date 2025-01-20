@@ -10,16 +10,11 @@ def main():
     root.withdraw()
 
     file_path = filedialog.askopenfilename(title="Select Excel file", filetypes=[("Excel files", "*.xlsx")])
-    df = pd.read_excel(file_path)
-
-    engine = create_engine('sqlite:///your_local_database.db')
-    df.to_sql('my_table', engine, if_exists='replace', index=False)
-
-    df = pd.read_sql_table('my_table', con=engine)
-
-    sns.set_style('darkgrid')
-    sns.lineplot(data=df)
-    plt.show()
+    all_sheets = pd.read_excel(file_path, engine='openpyxl', sheet_name=None)
+    choose_sheet = all_sheets['SolidFormulas']
+    other_sheet = all_sheets['RunSummary']
+    print(choose_sheet)
+    print(other_sheet)
 
 if __name__=="__main__":
     main()
