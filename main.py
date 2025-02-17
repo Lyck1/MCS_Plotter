@@ -1,8 +1,6 @@
 import pandas as pd
-import matplotlib.pyplot as plt
 from tkinter import Tk, filedialog
-import seaborn as sns
-from sqlalchemy import create_engine
+
 
 
 def main():
