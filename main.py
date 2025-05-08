@@ -81,22 +81,35 @@ def main():
     solid_formulas = all_sheets['SolidFormulas']
     run_summary = all_sheets['RunSummary']
 
+    # Filter once
+    modes = ['MagmaEquilibrateB', 'MagmaEquilibrateC', 'MagmaIsoTFractionateB', 'WallrockChangeBulk']
+    filtered_data = run_summary[run_summary['Melts Run Mode'].isin(modes)]
+
+    # Create dictionary of selected columns
+    columns = [
+        'Magma Temperature (°C)',
+        'Wallrock Temperature (°C) ',
+        'Total Magma Chamber Mass (grams )',
+        'Magma Liquid Mass (grams)',
+        'Magma: Total Incremental Mass of Crystals (Cumulates) removed as Cumulates (grams)',
+        'Magma: Total Cumulative Mass of Crystals (Cumulates) removed as Cumulates (grams)',
+        'Magma: Incremental Fluid Phase Mass ',
+        'Magma: Cumulative Fluid Phase Mass ',
+    ]
+
+    filtered_records = filtered_data[columns].to_records(index=False)
+    wallrock_mass = filtered_data.loc[filtered_data['Melts Run Mode'] == 'WallrockChangeBulk', 'Wallrock Subsystem Mass (grams)'].values[0]
+    records_to_insert = [tuple(record) + (wallrock_mass,) for record in filtered_records]
+    # Database insertion
     conn = sqlite3.connect('database_prototype.db')
     cursor = conn.cursor()
 
-    #Filtered columns
-    magma_temp = run_summary[run_summary['Melts Run Mode'] == 'MagmaEquilibrateB'][['Magma Temperature (°C)']]
-    total_magma_chamber_mass = run_summary[run_summary['Melts Run Mode'] == 'MagmaEquilibrateB'][
-        ['Total Magma Chamber Mass (grams )']]
-    #magma_liquid_mass = run_summary[run_summary['Melts Run Mode'] == 'MagmaEquilibrateB'][['Magma Liquid Mass (grams)']]
-
-    for temp, mass in zip(magma_temp['Magma Temperature (°C)'],
-                          total_magma_chamber_mass['Total Magma Chamber Mass (grams )']):
-        print(temp, mass)
-        cursor.execute('''
-       INSERT INTO MagmaTemperature (MagmaTemp, TotalMagmaChamberMass)
-       VALUES (?, ?)
-       ''', (temp, mass))
+    cursor.executemany('''
+        INSERT INTO MagmaTemperature 
+        (MagmaTemp, WRTemp, TotalMagmaChamberMass, MagmaLiquidMass, MagmaTotalIncrementalMass, 
+         MagmaTotalCumulativeMass, MagmaIncrementalFluidPhase, MagmaCumulativeFluidPhase, WRSubMass)
+        VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
+    ''', records_to_insert)
 
     conn.commit()
     conn.close()
