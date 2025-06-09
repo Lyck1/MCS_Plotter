@@ -82,9 +82,10 @@ def main():
     run_summary = all_sheets['RunSummary']
 
     # Filter once
-    modes = ['MagmaEquilibrateB', 'MagmaEquilibrateC', 'MagmaIsoTFractionateB', 'WallrockChangeBulk']
+    modes = ['MagmaEquilibrateB', 'MagmaEquilibrateC', 'MagmaIsoTFractionateB']
+    wr_modes = ['WallrockChangeBulk']
     filtered_data = run_summary[run_summary['Melts Run Mode'].isin(modes)]
-
+    wallrock_filter = run_summary[run_summary['Melts Run Mode'].isin(wr_modes)][['Wallrock Subsystem Mass (grams)']]
     # Create dictionary of selected columns
     columns = [
         'Magma Temperature (°C)',
@@ -94,12 +95,10 @@ def main():
         'Magma: Total Incremental Mass of Crystals (Cumulates) removed as Cumulates (grams)',
         'Magma: Total Cumulative Mass of Crystals (Cumulates) removed as Cumulates (grams)',
         'Magma: Incremental Fluid Phase Mass ',
-        'Magma: Cumulative Fluid Phase Mass ',
+        'Magma: Cumulative Fluid Phase Mass '
     ]
-
     filtered_records = filtered_data[columns].to_records(index=False)
-    wallrock_mass = filtered_data.loc[filtered_data['Melts Run Mode'] == 'WallrockChangeBulk', 'Wallrock Subsystem Mass (grams)'].values[0]
-    records_to_insert = [tuple(record) + (wallrock_mass,) for record in filtered_records]
+    wallrock_mass = wallrock_filter.to_records(index=False)
     # Database insertion
     conn = sqlite3.connect('database_prototype.db')
     cursor = conn.cursor()
@@ -107,9 +106,15 @@ def main():
     cursor.executemany('''
         INSERT INTO MagmaTemperature 
         (MagmaTemp, WRTemp, TotalMagmaChamberMass, MagmaLiquidMass, MagmaTotalIncrementalMass, 
-         MagmaTotalCumulativeMass, MagmaIncrementalFluidPhase, MagmaCumulativeFluidPhase, WRSubMass)
-        VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
-    ''', records_to_insert)
+         MagmaTotalCumulativeMass, MagmaIncrementalFluidPhase, MagmaCumulativeFluidPhase)
+        VALUES (?, ?, ?, ?, ?, ?, ?, ?)
+    ''', filtered_records)
+
+    cursor.executemany('''
+        INSERT INTO WallRockTemperature
+        (WRSubMass)
+        VALUES (?)
+    ''', wallrock_mass)
 
     conn.commit()
     conn.close()
@@ -117,3 +122,4 @@ def main():
 
 if __name__ == "__main__":
     main()
+
