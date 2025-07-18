@@ -1,34 +1,44 @@
 import sqlite3
-
 import easygui
+import numpy as np
 import pandas as pd
 import sys
-
-
-from PyQt6 import QtWidgets
+from PyQt6 import QtWidgets, QtCore
+from PyQt6.QtWidgets import QVBoxLayout, QWidget
 from matplotlib.backends.backend_qt5agg import FigureCanvasQTAgg as FigureCanvas
+from matplotlib.backends.backend_qt5agg import NavigationToolbar2QT as NavigationToolbar
 from matplotlib.figure import Figure
-from MainWindow import Ui_MainWindow
+from MainWindow import Ui_MainWindow, CheckableComboBox
 
 
 def get_wallrocktemperature_fields():
-    conn = sqlite3.connect('database_prototype.db')
-    cursor = conn.cursor()
-    cursor.execute("PRAGMA table_info(WallRockTemperature)")
-    WR_fields = [f"WallRockTemperature.{row[1]}" for row in cursor.fetchall()]
-    cursor.execute("PRAGMA table_info(MagmaTemperature)")
-    magma_fields = [f"MagmaTemperature.{row[1]}" for row in cursor.fetchall()]
-    conn.close()
-    return WR_fields + magma_fields
+    try:
+        with sqlite3.connect('database_prototype.db') as conn:
+            cursor = conn.cursor()
+            fields = []
+            for table in ['WallRockTemperature', 'MagmaTemperature']:
+                cursor.execute(f"PRAGMA table_info({table})")
+                columns = [row[1] for row in cursor.fetchall()]
+                for col in columns:
+                    cursor.execute(f"SELECT 1 FROM {table} WHERE {col} IS NOT NULL LIMIT 1")
+                    if cursor.fetchone():
+                        fields.append(f"{table}.{col}")
+            return fields
+    except sqlite3.Error as e:
+        print(f"Database error in get_wallrocktemperature_fields: {e}")
+        return []
 
 
 def get_column_data(table_field):
-    table, field = table_field.split('.')
-    conn = sqlite3.connect('database_prototype.db')
-    df = pd.read_sql_query(f"SELECT {field} FROM {table}", conn)
-    conn.close()
-    return df[field].values
-
+    try:
+        table, field = table_field.split('.')
+        pk = 'MagmaTempID' if table == 'MagmaTemperature' else 'WRTempID'
+        with sqlite3.connect('database_prototype.db') as conn:
+            df = pd.read_sql_query(f"SELECT {field} FROM {table} ORDER BY {pk}", conn)
+        return df[field].values
+    except Exception as e:
+        print(f"Error in get_column_data for {table_field}: {e}")
+        return []
 
 class PlotCanvas(FigureCanvas):
     def __init__(self, parent=None):
@@ -37,67 +47,74 @@ class PlotCanvas(FigureCanvas):
         super().__init__(fig)
         self.setParent(parent)
 
-    def plot(self, y_data, y_label):
+    def plot(self, y_data, y_label, x_data, x_label):
         self.ax.clear()
-        self.ax.plot(range(len(y_data)), y_data, marker='o')
-        self.ax.set_xlabel('Index')
+        max_len = max(len(x_data), len(y_data))
+        if len(x_data) < max_len:
+            x_data = np.concatenate([x_data, np.full(max_len - len(x_data), np.nan)])
+        if len(y_data) < max_len:
+            y_data = np.concatenate([y_data, np.full(max_len - len(y_data), np.nan)])
+        self.ax.plot(x_data, y_data, marker='o')
+        self.ax.set_xlabel(x_label)
         self.ax.set_ylabel(y_label)
-        self.ax.set_title(f'{y_label} vs Index')
+        self.ax.set_title(f'{y_label} vs {x_label}')
         self.draw()
 
 
-# class ImageDialog(QDialog):
-#     def __init__(self):
-#         super(ImageDialog, self).__init__()
-#
-#         # Set up the user interface from Designer.
-#         self.ui = Ui_ImageDialog()
-#         self.ui.setupUi(self)
-#
-#         # Make some local modifications.
-#         self.ui.colorDepthCombo.addItem("2 colors (1 bit per pixel)")
-#
-#         # Connect up the buttons.
-#         self.ui.okButton.clicked.connect(self.accept)
-#         self.ui.cancelButton.clicked.connect(self.reject)
-
-
-# class MainWindow(QMainWindow):
-#     def __init__(self):
-#         super().__init__()
-#         self.setWindowTitle("Placeholder")
-#         self.setGeometry(100, 100, 1000, 800)
-#
-#         fields = get_wallrocktemperature_fields()
-#         self.combo = QComboBox()
-#         self.combo.addItems(fields)
-#         self.combo.currentTextChanged.connect(self.update_plot)
-#
-#         self.plot_canvas = PlotCanvas(self)
-#
-#         layout = QVBoxLayout()
-#         layout.addWidget(self.combo)
-#         layout.addWidget(self.plot_canvas)
-#
-#         container = QWidget()
-#         container.setLayout(layout)
-#         self.setCentralWidget(container)
-#
-#         self.update_plot(fields[0])
-#
-#     def update_plot(self, field):
-#         data = get_column_data(field)
-#         self.plot_canvas.plot(data, field)
 class MainWindow(QtWidgets.QMainWindow, Ui_MainWindow):
     def __init__(self, *args, obj=None, **kwargs):
         super().__init__(*args, **kwargs)
         self.setupUi(self)
         self.pushButton.clicked.connect(self.choose_file_button_clicked)
 
+        fields = get_wallrocktemperature_fields()
+        self.comboBox.addItems(fields)
+        self.comboBox.model().itemChanged.connect(
+            lambda _: self.update_plot(self.comboBox.getCheckedItems(), self.comboBox_2.currentText())
+        )
+        self.comboBox_2.addItems(fields)
+
+        self.comboBox_2.model().itemChanged.connect(
+            lambda _: self.update_plot(self.comboBox.getCheckedItems(), self.comboBox_2.currentText())
+        )
+        print(self.comboBox.getCheckedItems())
+        self.plot_canvas = PlotCanvas(self)
+        toolbar = NavigationToolbar(self.plot_canvas, self)
+        layout = QVBoxLayout()
+        layout.addWidget(self.frame_2)
+        layout.addWidget(self.plot_canvas)
+        layout.addWidget(toolbar)
+
+        container = QWidget()
+        container.setLayout(layout)
+        self.setCentralWidget(container)
+
+        if fields != ["No data available"]:         # Initialize with the first field
+            self.update_plot(fields[:1], fields[0])
+
+
+
+    def update_plot(self, y_fields, x_field):
+        if not y_fields or not x_field:
+            return
+        self.plot_canvas.ax.clear()
+        x_data = get_column_data(x_field)
+        for y_field in y_fields:
+            y_data = get_column_data(y_field)
+            self.plot_canvas.ax.plot(x_data, y_data, marker='o', label=y_field)
+        self.plot_canvas.ax.set_xlabel(x_field)
+        self.plot_canvas.ax.set_ylabel('Y')
+        self.plot_canvas.ax.legend()
+        self.plot_canvas.draw()
+
     def choose_file_button_clicked(self):
         file_path = easygui.fileopenbox(title="Select Excel file", filetypes=["*.xlsx"])
         if file_path:
-            self.load_data(file_path)
+            try:
+                self.load_data(file_path)
+            except Exception as e:
+                print(f"Error loading file: {e}")
+
 
 def main():
     column_headers = ['Unnamed: 0', 'Melts Run Mode', 'Magma Chamber Process',
@@ -173,16 +190,19 @@ def main():
 
     #file_path = filedialog.askopenfilename(title="Select Excel file", filetypes=[("Excel files", "*.xlsx")])
     all_sheets = pd.read_excel(
-        'C:/Users/Lucas/OneDrive - Åbo Akademi O365/Magister/MCS-R2AFC_output_PhaseEQ&Traces_example.XLSX',
+        'C:/Users/Lucas/OneDrive - Åbo Akademi O365/Magister/MCS_materials/MCS-Models/MCS-AFC_output_Majors.XLSX',
         sheet_name=None)
     solid_formulas = all_sheets['SolidFormulas']
     run_summary = all_sheets['RunSummary']
+    # Shorten column names
+    run_summary.columns = run_summary.columns.str.replace(r'\}.*', '}', regex=True)
 
     # Filter once
     modes = ['MagmaEquilibrateB', 'MagmaEquilibrateC', 'MagmaIsoTFractionateB']
     wr_modes = ['WallrockChangeBulk']
     filtered_data = run_summary[run_summary['Melts Run Mode'].isin(modes)]
     wallrock_filter = run_summary[run_summary['Melts Run Mode'].isin(wr_modes)]
+
     # Create dictionary of selected columns
     magma_columns = [
         'Magma Temperature (°C)',
@@ -192,7 +212,145 @@ def main():
         'Magma: Total Incremental Mass of Crystals (Cumulates) removed as Cumulates (grams)',
         'Magma: Total Cumulative Mass of Crystals (Cumulates) removed as Cumulates (grams)',
         'Magma: Incremental Fluid Phase Mass ',
-        'Magma: Cumulative Fluid Phase Mass '
+        'Magma: Cumulative Fluid Phase Mass ',
+        'Magma Mineral aegirine {1}',
+        'Magma aegirine {1}',
+        'Magma Mineral aenigmatite {1}',
+        'Magma aenigmatite {1}',
+        'Magma Mineral alloy - liquid {1}',
+        'Magma alloy - liquid {1}',
+        'Magma Mineral alloy - liquid {2}',
+        'Magma alloy - liquid {2}',
+        'Magma Mineral alloy - solid {1}',
+        'Magma alloy - solid {1}',
+        'Magma Mineral alloy - solid {2}',
+        'Magma alloy - solid {2}',
+        'Magma Mineral amphibole {1}',
+        'Magma amphibole {1}',
+        'Magma Mineral amphibole {2}',
+        'Magma amphibole {2}',
+        'Magma Mineral apatite {1}',
+        'Magma apatite {1}',
+        'Magma Mineral biotite {1}',
+        'Magma biotite {1}',
+        'Magma Mineral biotite {2}',
+        'Magma biotite {2}',
+        'Magma Mineral clinopyroxene {1}',
+        'Magma clinopyroxene {1}',
+        'Magma Mineral clinopyroxene {2}',
+        'Magma clinopyroxene {2}',
+        'Magma Mineral clinopyroxene {3}',
+        'Magma clinopyroxene {3}',
+        'Magma Mineral corundum {1}',
+        'Magma corundum {1}',
+        'Magma Mineral cristobalite {1}',
+        'Magma cristobalite {1}',
+        'Magma Mineral cummingtonite {1}',
+        'Magma cummingtonite {1}',
+        'Magma Mineral cummingtonite {2}',
+        'Magma cummingtonite {2}',
+        'Magma Mineral fayalite {1}',
+        'Magma fayalite {1}',
+        'Magma Mineral feldspar {1}',
+        'Magma feldspar {1}',
+        'Magma Mineral feldspar {2}',
+        'Magma feldspar {2}',
+        'Magma Mineral garnet {1}',
+        'Magma garnet {1}',
+        'Magma Mineral garnet {2}',
+        'Magma garnet {2}',
+        'Magma Mineral hornblende {1}',
+        'Magma hornblende {1}',
+        'Magma Mineral hornblende {2}',
+        'Magma hornblende {2}',
+        'Magma Mineral kalsilite {1}',
+        'Magma kalsilite {1}',
+        'Magma Mineral kalsilite {2}',
+        'Magma kalsilite {2}',
+        'Magma Mineral leucite {1}',
+        'Magma leucite {1}',
+        'Magma Mineral leucite {2}',
+        'Magma leucite {2}',
+        'Magma Mineral melilite {1}',
+        'Magma melilite {1}',
+        'Magma Mineral melilite {2}',
+        'Magma melilite {2}',
+        'Magma Mineral muscovite {1}',
+        'Magma muscovite {1}',
+        'Magma Mineral nepheline {1}',
+        'Magma nepheline {1}',
+        'Magma Mineral nepheline {2}',
+        'Magma nepheline {2}',
+        'Magma Mineral olivine {1}',
+        'Magma olivine {1}',
+        'Magma Mineral olivine {2}',
+        'Magma olivine {2}',
+        'Magma Mineral ortho - oxide {1}',
+        'Magma ortho - oxide {1}',
+        'Magma Mineral ortho - oxide {2}',
+        'Magma ortho - oxide {2}',
+        'Magma Mineral orthopyroxene {1}',
+        'Magma orthopyroxene {1}',
+        'Magma Mineral orthopyroxene {2}',
+        'Magma orthopyroxene {2}',
+        'Magma Mineral orthopyroxene {3}',
+        'Magma orthopyroxene {3}',
+        'Magma Mineral perovskite {1}',
+        'Magma perovskite {1}',
+        'Magma Mineral quartz {1}',
+        'Magma quartz {1}',
+        'Magma Mineral rhm - oxide {1}',
+        'Magma rhm - oxide {1}',
+        'Magma Mineral rhm - oxide {2}',
+        'Magma rhm - oxide {2}',
+        'Magma Mineral rutile {1}',
+        'Magma rutile {1}',
+        'Magma Mineral sphene {1}',
+        'Magma sphene {1}',
+        'Magma Mineral spinel {1}',
+        'Magma spinel {1}',
+        'Magma Mineral spinel {2}',
+        'Magma spinel {2}',
+        'Magma Mineral tridymite {1}',
+        'Magma tridymite {1}',
+        'Magma Mineral whitlockite {1}',
+        'Magma whitlockite {1}',
+        'Magma Mineral sillimanite {1}',
+        'Magma sillimanite {1}',
+        'Magma Mineral calcite {1}',
+        'Magma calcite {1}',
+        'Magma Mineral aragonite {1}',
+        'Magma aragonite {1}',
+        'Magma Mineral magnesite {1}',
+        'Magma magnesite {1}',
+        'Magma Mineral siderite {1}',
+        'Magma siderite {1}',
+        'Magma Mineral dolomite {1}',
+        'Magma dolomite {1}',
+        'Magma Mineral spurrite {1}',
+        'Magma spurrite {1}',
+        'Magma Mineral tilleyite {1}',
+        'Magma tilleyite {1}',
+        'Magma Mineral diamond {1}',
+        'Magma diamond {1}',
+        'Magma Mineral graphite {1}'
+        'Magma graphite {1}',
+        'Magma Melt SiO2 (wt. %)',
+        'Magma Melt TiO2 (wt. %)',
+        'Magma Melt Al2O3 (wt. %)',
+        'Magma Melt Fe2O3 (wt. %)',
+        'Magma Melt Cr2O3 (wt. %)',
+        'Magma Melt FeO (wt. %)',
+        'Magma Melt MnO (wt. %)',
+        'Magma Melt MgO (wt. %)',
+        'Magma Melt NiO (wt. %)',
+        'Magma Melt CoO (wt. %)',
+        'Magma Melt  CaO (wt. %)',
+        'Magma Melt Na2O (wt. %)',
+        'Magma Melt K2O (wt. %)',
+        'Magma Melt P2O5 (wt. %)',
+        'Magma Melt H2O (wt. %)',
+        'Magma Melt CO2 (wt. %)',
     ]
     wallrock_columns = [
         'Wallrock Temperature (°C) ',
@@ -204,8 +362,175 @@ def main():
         'Cumulative WR LIquid Added to Magma (grams)',
         'Wallrock: Mass Fraction of H2O in Incremental Fluid Phase',
     ]
-    filtered_records = filtered_data[magma_columns].to_records(index=False)
-    wallrock_filtered = wallrock_filter[wallrock_columns].to_records(index=False)
+
+    magma_db_columns = [
+        "MagmaTemp",
+        "WRTemp",
+        "TotalMagmaChamberMass",
+        "MagmaLiquidMass",
+        "MagmaTotalIncrementalMass",
+        "MagmaTotalCumulativeMass",
+        "MagmaIncrementalFluidPhase",
+        "MagmaCumulativeFluidPhase",
+        "MagmaMineralAegirine1",
+        "MagmaAegirine1",
+        "MagmaMineralAenigmate1",
+        "MagmaAenigmate1",
+        "MagmaMineralAlloyLiquid1",
+        "MagmaAlloyLiquid1",
+        "MagmaMineralAlloyLiquid2",
+        "MagmaAlloyLiquid2",
+        "MagmaMineralAlloySolid1",
+        "MagmaAlloySolid1",
+        "MagmaMineralAlloySolid2",
+        "MagmaAlloySolid2",
+        "MagmaMineralAmphibole1",
+        "MagmaAmphibole1",
+        "MagmaMineralAmphibole2",
+        "MagmaAmphibole2",
+        "MagmaMineralApatite1",
+        "MagmaApatite1",
+        "MagmaMineralBiotite1",
+        "MagmaBiotite1",
+        "MagmaMineralBiotite2",
+        "MagmaBiotite2",
+        "MagmaMineralClinopyroxene1",
+        "MagmaClinopyroxene1",
+        "MagmaMineralClinopyroxene2",
+        "MagmaClinopyroxene2",
+        "MagmaMineralClinopyroxene3",
+        "MagmaClinopyroxene3",
+        "MagmaMineralCorundum1",
+        "MagmaCorundum1",
+        "MagmaMineralCristobalite1",
+        "MagmaCristobalite1",
+        "MagmaMineralCummingtonite1",
+        "MagmaCummingtonite1",
+        "MagmaMineralCummingtonite2",
+        "MagmaCummingtonite2",
+        "MagmaMineralFayalite1",
+        "MagmaFayalite1",
+        "MagmaMineralFeldspar1",
+        "MagmaFeldspar1",
+        "MagmaMineralFeldspar2",
+        "MagmaFeldspar2",
+        "MagmaMineralGarnet1",
+        "MagmaGarnet1",
+        "MagmaMineralGarnet2",
+        "MagmaGarnet2",
+        "MagmaMineralHornblende1",
+        "MagmaHornblende1",
+        "MagmaMineralHornblende2",
+        "MagmaHornBlende2",
+        "MagmaMineralKalsilite1",
+        "MagmaKalsilite1",
+        "MagmaMineralKalsilite2",
+        "MagmaKalsilite2",
+        "MagmaMineralLeucite1",
+        "MagmaLeucite1",
+        "MagmaMineralLeucite2",
+        "MagmaLeucite2",
+        "MagmaMineralMelilite1",
+        "MagmaMelilite1",
+        "MagmaMineralMelilite2",
+        "MagmaMelilite2",
+        "MagmaMineralMuscovite1",
+        "MagmaMuscovite1",
+        "MagmaMineralNepheline1",
+        "MagmaNepheline1",
+        "MagmaMineralNepheline2",
+        "MagmaNepheline2",
+        "MagmaMineralOlivine1",
+        "MagmaOlivine1",
+        "MagmaMineralOlivine2",
+        "MagmaOlivine2",
+        "MagmaMineralOrthoOxide1",
+        "MagmaOrthoOxide1",
+        "MagmaMineralOrthoOxide2",
+        "MagmaOrthoOxide2",
+        "MagmaMineralOrthopyroxene1",
+        "MagmaOrthopyroxene1",
+        "MagmaMineralOrthopyroxene2",
+        "MagmaOrthopyroxene2",
+        "MagmaMineralOrthopyroxene3",
+        "MagmaOrthopyroxene3",
+        "MagmaMineralPerovskite1",
+        "MagmaPerovskjte1",
+        "MagmaMineralQuartz1",
+        "MagmaQuartz1",
+        "MagmaMineralRhmOxide1",
+        "MagmaRhmOxide1",
+        "MagmaMineralRhmOxide2",
+        "MagmaRhmOxide2",
+        "MagmaMineralRutile1",
+        "MagmaRutile1",
+        "MagmaMineralSphene1",
+        "MagmaSphene1",
+        "MagmaMineralSpinel1",
+        "MagmaSpinel1",
+        "MagmaMineralSpinel2",
+        "MagmaSpinel2",
+        "MagmaMineralTridymite1",
+        "MagmaTridymite1",
+        "MagmaMineralWhitlockite1",
+        "MagmaWhitlockite1",
+        "MagmaMineralSillimanite1",
+        "MagmaSillimanite1",
+        "MagmaMineralCalcite1",
+        "MagmaCalcite1",
+        "MagmaMineralAragonite1",
+        "MagmaAragonite1",
+        "MagmaMineralMagnesite1",
+        "MagmaMagnesite1",
+        "MagmaMineralSiderite1",
+        "MagmaSiderite1",
+        "MagmaMineralDolomite1",
+        "MagmaDolomite1",
+        "MagmaMineralSpurrite1",
+        "MagmaSpurrite1",
+        "MagmaMineralTilleyite1",
+        "MagmaTilleyite1",
+        "MagmaMineralDiamond1",
+        "MagmaDiamond1",
+        "MagmaMineralGraphite1",
+        "MagmaGraphite1",
+        'SiO2',
+        'TiO2',
+        'Al2O3',
+        'Fe2O3',
+        'Cr2O3',
+        'FeO',
+        'MnO',
+        'MgO',
+        'NiO',
+        'CoO',
+        'CaO',
+        'Na2O',
+        'K2O',
+        'P2O5',
+        'H20',
+        'CO2',
+    ]
+
+    wallrock_db_columns = [
+        'WRTemp', 'WRSubMass', 'WRSubResLiqMass', 'WRSubSolMass', 'WRSubResFluidMass',
+        'IncWRLiqAddToMagma', 'CumWRLiqAddToMagma', 'WRMassFractofH2O'
+    ]
+
+    # Filter columns to those present in the DataFrame
+    magma_columns_present = [col for col in magma_columns if col in run_summary.columns]
+    wallrock_columns_present = [col for col in wallrock_columns if col in run_summary.columns]
+
+    # Map DataFrame columns to DB columns in order
+    magma_column_map = dict(zip(magma_columns, magma_db_columns))
+    magma_db_columns_present = [magma_column_map[col] for col in magma_columns_present]
+
+    wallrock_column_map = dict(zip(wallrock_columns, wallrock_db_columns))
+    wallrock_db_columns_present = [wallrock_column_map[col] for col in wallrock_columns_present]
+
+    filtered_records = filtered_data[magma_columns_present].to_records(index=False)
+    wallrock_filtered = wallrock_filter[wallrock_columns_present].to_records(index=False)
+
     # Database insertion
     conn = sqlite3.connect('database_prototype.db')
     cursor = conn.cursor()
@@ -213,18 +538,21 @@ def main():
     cursor.execute('DELETE FROM WallRockTemperature')
     cursor.execute('DELETE FROM MagmaTemperature')
 
-    cursor.executemany('''
-        INSERT INTO MagmaTemperature 
-        (MagmaTemp, WRTemp, TotalMagmaChamberMass, MagmaLiquidMass, MagmaTotalIncrementalMass, 
-         MagmaTotalCumulativeMass, MagmaIncrementalFluidPhase, MagmaCumulativeFluidPhase)
-        VALUES (?, ?, ?, ?, ?, ?, ?, ?)
-    ''', filtered_records)
+    sql = f'''
+        INSERT INTO MagmaTemperature
+        ({", ".join(magma_db_columns_present)})
+        VALUES ({", ".join(["?"] * len(magma_db_columns_present))})
+    '''
 
-    cursor.executemany('''
+    cursor.executemany(sql, filtered_records)
+
+    sql2 = f'''
         INSERT INTO WallRockTemperature
-        (WRTemp, WRSubMass, WRSubResLiqMass, WRSubSolMass, IncWRLiqAddToMagma, CumWRLiqAddToMagma, WRMassFractofH2O, MagmaTempID)
-        VALUES (?, ?, ?, ?, ?, ?, ?, ?)
-    ''', wallrock_filtered)
+        ({", ".join(wallrock_db_columns_present)})
+        VALUES ({", ".join(["?"] * len(wallrock_db_columns_present))})
+    '''
+
+    cursor.executemany(sql2, wallrock_filtered)
 
     cursor.execute('''
         UPDATE WallRockTemperature
@@ -235,6 +563,53 @@ def main():
             LIMIT 1
         )
         WHERE WRTemp IS NOT NULL
+    ''')
+
+    cursor.execute('''
+        UPDATE MagmaTemperature
+        SET FeOT = (SELECT FeO + 0.8998 * Fe2O3
+                    FROM MagmaTemperature)
+    ''')
+
+    cursor.execute('''
+        UPDATE MagmaTemperature
+        SET Fe2O3T = (SELECT Fe2O3 + 1.111 * FeO
+                    FROM MagmaTemperature)
+    ''')
+
+    cursor.execute('''
+        UPDATE MagmaTemperature
+        SET Mghashtag = (SELECT (MgO / 40.30) / (MgO / 40.30 + FeO/71.85) * 100
+                    FROM MagmaTemperature)
+    ''')
+
+    cursor.execute('''
+        UPDATE MagmaTemperature
+        SET TotalAlkalis = (SELECT Na2O + K2O
+                    FROM MagmaTemperature)
+    ''')
+
+    cursor.execute('''
+        UPDATE MagmaTemperature
+        SET ANK = (SELECT (Al2O3 / 101.961) / (Na2O / 61.979 + K2O / 94.195)
+                    FROM MagmaTemperature)
+    ''')
+
+    cursor.execute('''
+        UPDATE MagmaTemperature
+        SET ACNK = (SELECT (Al2O3 / 101.961) / (CaO / 56.079 + Na2O / 61.979 + K2O / 94.195)
+                    FROM MagmaTemperature)
+    ''')
+
+    cursor.execute('''
+        UPDATE WallRockTemperature
+        SET MagmaTemp = (
+            SELECT MagmaTemp 
+            FROM MagmaTemperature
+            WHERE MagmaTemperature.MagmaTempID = WallRockTemperature.MagmaTempID
+            LIMIT 1
+        )
+        WHERE MagmaTemp IS NOT NULL
     ''')
 
     conn.commit()
