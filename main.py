@@ -1,16 +1,20 @@
 import sqlite3
+from threading import Thread
 import easygui
 import numpy as np
 import pandas as pd
 import sys
+from PyQt6.QtCore import pyqtSignal, QThread, Qt
+from debug_logging import debug_log
 from PyQt6 import QtWidgets, QtCore
-from PyQt6.QtWidgets import QVBoxLayout, QWidget
-from matplotlib.backends.backend_qt5agg import FigureCanvasQTAgg as FigureCanvas
-from matplotlib.backends.backend_qt5agg import NavigationToolbar2QT as NavigationToolbar
+from PyQt6.QtWidgets import QVBoxLayout, QWidget, QListWidget, QPushButton, QInputDialog, QDialog
+from matplotlib.backends.backend_qtagg import FigureCanvasQTAgg as FigureCanvas
+from matplotlib.backends.backend_qtagg import NavigationToolbar2QT as NavigationToolbar
 from matplotlib.figure import Figure
 from MainWindow import Ui_MainWindow, CheckableComboBox
 
 
+@debug_log
 def get_wallrocktemperature_fields():
     try:
         with sqlite3.connect('database_prototype.db') as conn:
@@ -29,6 +33,7 @@ def get_wallrocktemperature_fields():
         return []
 
 
+@debug_log
 def get_column_data(table_field):
     try:
         table, field = table_field.split('.')
@@ -40,158 +45,24 @@ def get_column_data(table_field):
         print(f"Error in get_column_data for {table_field}: {e}")
         return []
 
-class PlotCanvas(FigureCanvas):
-    def __init__(self, parent=None):
-        fig = Figure(figsize=(8, 4))
-        self.ax = fig.add_subplot(111)
-        super().__init__(fig)
-        self.setParent(parent)
 
-    def plot(self, y_data, y_label, x_data, x_label):
-        self.ax.clear()
-        max_len = max(len(x_data), len(y_data))
-        if len(x_data) < max_len:
-            x_data = np.concatenate([x_data, np.full(max_len - len(x_data), np.nan)])
-        if len(y_data) < max_len:
-            y_data = np.concatenate([y_data, np.full(max_len - len(y_data), np.nan)])
-        self.ax.plot(x_data, y_data, marker='o')
-        self.ax.set_xlabel(x_label)
-        self.ax.set_ylabel(y_label)
-        self.ax.set_title(f'{y_label} vs {x_label}')
-        self.draw()
+class LoadDataWorkerThread(QThread):
+    finished = pyqtSignal()
+    error = pyqtSignal(str)
+    file_path = None
+
+    def run(self):
+        try:
+            load_data(self.file_path)
+            self.finished.emit()
+        except Exception as e:
+            self.error.emit(f"Error loading data: {e}")
 
 
-class MainWindow(QtWidgets.QMainWindow, Ui_MainWindow):
-    def __init__(self, *args, obj=None, **kwargs):
-        super().__init__(*args, **kwargs)
-        self.setupUi(self)
-        self.pushButton.clicked.connect(self.choose_file_button_clicked)
-
-        fields = get_wallrocktemperature_fields()
-        self.comboBox.addItems(fields)
-        self.comboBox.model().itemChanged.connect(
-            lambda _: self.update_plot(self.comboBox.getCheckedItems(), self.comboBox_2.currentText())
-        )
-        self.comboBox_2.addItems(fields)
-
-        self.comboBox_2.model().itemChanged.connect(
-            lambda _: self.update_plot(self.comboBox.getCheckedItems(), self.comboBox_2.currentText())
-        )
-        print(self.comboBox.getCheckedItems())
-        self.plot_canvas = PlotCanvas(self)
-        toolbar = NavigationToolbar(self.plot_canvas, self)
-        layout = QVBoxLayout()
-        layout.addWidget(self.frame_2)
-        layout.addWidget(self.plot_canvas)
-        layout.addWidget(toolbar)
-
-        container = QWidget()
-        container.setLayout(layout)
-        self.setCentralWidget(container)
-
-        if fields != ["No data available"]:         # Initialize with the first field
-            self.update_plot(fields[:1], fields[0])
-
-
-
-    def update_plot(self, y_fields, x_field):
-        if not y_fields or not x_field:
-            return
-        self.plot_canvas.ax.clear()
-        x_data = get_column_data(x_field)
-        for y_field in y_fields:
-            y_data = get_column_data(y_field)
-            self.plot_canvas.ax.plot(x_data, y_data, marker='o', label=y_field)
-        self.plot_canvas.ax.set_xlabel(x_field)
-        self.plot_canvas.ax.set_ylabel('Y')
-        self.plot_canvas.ax.legend()
-        self.plot_canvas.draw()
-
-    def choose_file_button_clicked(self):
-        file_path = easygui.fileopenbox(title="Select Excel file", filetypes=["*.xlsx"])
-        if file_path:
-            try:
-                self.load_data(file_path)
-            except Exception as e:
-                print(f"Error loading file: {e}")
-
-
-def main():
-    column_headers = ['Unnamed: 0', 'Melts Run Mode', 'Magma Chamber Process',
-                      'Magma Temperature (°C)', 'Wallrock Temperature (°C) ',
-                      'Recharge Magma Temperature (°C) (T of recharge magma when recharge event occurs)',
-                      'Total Magma Chamber Mass (grams )', 'Magma Liquid Mass (grams)',
-                      'Magma: Total Incremental Mass of Crystals (Cumulates) removed as Cumulates (grams)',
-                      'Magma: Total Cumulative Mass of Crystals (Cumulates) removed as Cumulates (grams)',
-                      'Magma: Incremental Fluid Phase Mass ',
-                      'Magma: Cumulative Fluid Phase Mass ',
-                      'Magma: Mass Fraction of H2O in Incremental Fluid Phase',
-                      'Total Recharge Magma Mass Added to Magma (grams)',
-                      'Recharge Liquid Mass (grams)',
-                      'Recharge Magma Total Mass of Crystals  (grams)',
-                      'Total Recharge Magma Fluid Phase Mass (grams)',
-                      'Recharge: Mass Fraction of H2O in Incremental Fluid Phase',
-                      'Wallrock Subsystem Mass (grams)',
-                      'Wallrock Subsystem Residual Liquid Mass ',
-                      'Wallrock Subsystem Solid (Crystal) Mass ',
-                      'Wallrock Subsystem Residual Fluid Mass ',
-                      'Incremental WR Liquid Added to Magma (grams)',
-                      'Cumulative WR LIquid Added to Magma (grams)',
-                      'Wallrock: Mass Fraction of H2O in Incremental Fluid Phase',
-                      'Magma Mineral olivine {1} : Incremental Mass (grams) Removed in this Temperature Step',
-                      'Magma olivine {1} : Total Mass (grams) Removed across all Temperature Steps',
-                      'Magma Mineral clinopyroxene {1} : Incremental Mass (grams) Removed in this Temperature Step',
-                      'Magma clinopyroxene {1} : Total Mass (grams) Removed across all Temperature Steps',
-                      'Magma Mineral feldspar {1} : Incremental Mass (grams) Removed in this Temperature Step',
-                      'Magma feldspar {1} : Total Mass (grams) Removed across all Temperature Steps',
-                      'Magma Mineral spinel {1} : Incremental Mass (grams) Removed in this Temperature Step',
-                      'Magma spinel {1} : Total Mass (grams) Removed across all Temperature Steps',
-                      'Magma Mineral orthopyroxene {1} : Incremental Mass (grams) Removed in this Temperature Step',
-                      'Magma orthopyroxene {1} : Total Mass (grams) Removed across all Temperature Steps',
-                      'Magma Mineral rhm-oxide {1} : Incremental Mass (grams) Removed in this Temperature Step',
-                      'Magma rhm-oxide {1} : Total Mass (grams) Removed across all Temperature Steps',
-                      'Recharge Magma olivine {1} : Mass (grams) Present when Recharge Magma Added to Magma ',
-                      'Recharge Magma clinopyroxene {1} : Mass (grams) Present when Recharge Magma Added to Magma ',
-                      'Recharge Magma feldspar {1} : Mass (grams) Present when Recharge Magma Added to Magma ',
-                      'Wallrock Mineral Mass (grams):  orthopyroxene {1} ',
-                      'Wallrock Mineral Mass (grams):  biotite {1} ',
-                      'Wallrock Mineral Mass (grams):  feldspar {1} ',
-                      'Wallrock Mineral Mass (grams):  feldspar {2} ',
-                      'Wallrock Mineral Mass (grams):  quartz {1} ',
-                      'Wallrock Mineral Mass (grams):  spinel {1} ',
-                      'Wallrock Mineral Mass (grams):  rhm-oxide {1} ',
-                      'Wallrock Mineral Mass (grams):  apatite {1} ',
-                      'Magma Melt SiO2 (wt. %)', 'Magma Melt TiO2 (wt. %)',
-                      'Magma Melt Al2O3 (wt. %)', 'Magma Melt Fe2O3 (wt. %)',
-                      'Magma Melt Cr2O3 (wt. %)', 'Magma Melt FeO (wt. %)',
-                      'Magma Melt MnO (wt. %)', 'Magma Melt MgO (wt. %)',
-                      'Magma Melt NiO (wt. %)', 'Magma Melt CoO (wt. %)',
-                      'Magma Melt  CaO (wt. %)', 'Magma Melt Na2O (wt. %)',
-                      'Magma Melt K2O (wt. %)', 'Magma Melt P2O5 (wt. %)',
-                      'Magma Melt H2O (wt. %)', 'Magma Melt CO2 (wt. %)',
-                      'Recharge Magma Melt SiO2 (wt. %)', 'Recharge Magma Melt TiO2 (wt. %)',
-                      'Recharge Magma Melt Al2O3 (wt. %)',
-                      'Recharge  Magma Melt Fe2O3 (wt. %)',
-                      'Recharge Magma Melt Cr2O3 (wt. %)', 'Recharge Magma Melt FeO (wt. %)',
-                      'Recharge Magma Melt MnO (wt. %)', 'Recharge Magma Melt MgO (wt. %)',
-                      'Recharge  Magma Melt NiO (wt. %)', 'Recharge Magma Melt CoO (wt. %)',
-                      'Recharge Magma Melt  CaO (wt. %)', 'Recharge  Magma Melt Na2O (wt. %)',
-                      'Recharge Magma Melt K2O (wt. %)', 'Recharge Magma Melt P2O5 (wt. %)',
-                      'Recharge  Magma Melt H2O (wt. %)', 'Recharge  Magma Melt CO2 (wt. %)',
-                      'Mass Fraction Oxygen in Recharge Magma', 'Wallrock Melt SiO2 (wt. %)',
-                      'Wallrock Melt TiO2 (wt. %)', 'Wallrock Melt Al2O3 (wt. %)',
-                      'Wallrock Melt Fe2O3 (wt. %)', 'Wallrock  Melt Cr2O3 (wt. %)',
-                      'Wallrock  Melt FeO (wt. %)', 'Wallrock  Melt MnO (wt. %)',
-                      'Wallrock  Melt MgO (wt. %)', 'Wallrock  Melt NiO (wt. %)',
-                      'Wallrock Melt CoO (wt. %)', 'Wallrock  Melt  CaO (wt. %)',
-                      'Wallrock Melt Na2O (wt. %)', 'Wallrock Melt K2O (wt. %)',
-                      'Wallrock Melt P2O5 (wt. %)', 'Wallrock  Melt H2O (wt. %)',
-                      'Wallrock  Melt CO2 (wt. %)']
-
-    #file_path = filedialog.askopenfilename(title="Select Excel file", filetypes=[("Excel files", "*.xlsx")])
-    all_sheets = pd.read_excel(
-        'C:/Users/Lucas/OneDrive - Åbo Akademi O365/Magister/MCS_materials/MCS-Models/MCS-AFC_output_Majors.XLSX',
-        sheet_name=None)
+@debug_log
+def load_data(file_path):
+    # file_path = filedialog.askopenfilename(title="Select Excel file", filetypes=[("Excel files", "*.xlsx")])
+    all_sheets = pd.read_excel(file_path, sheet_name=None)
     solid_formulas = all_sheets['SolidFormulas']
     run_summary = all_sheets['RunSummary']
     # Shorten column names
@@ -333,7 +204,7 @@ def main():
         'Magma tilleyite {1}',
         'Magma Mineral diamond {1}',
         'Magma diamond {1}',
-        'Magma Mineral graphite {1}'
+        'Magma Mineral graphite {1}',
         'Magma graphite {1}',
         'Magma Melt SiO2 (wt. %)',
         'Magma Melt TiO2 (wt. %)',
@@ -508,7 +379,7 @@ def main():
         'Na2O',
         'K2O',
         'P2O5',
-        'H20',
+        'H2O',
         'CO2',
     ]
 
@@ -555,66 +426,275 @@ def main():
     cursor.executemany(sql2, wallrock_filtered)
 
     cursor.execute('''
-        UPDATE WallRockTemperature
-        SET MagmaTempID = (
-            SELECT MagmaTempID 
-            FROM MagmaTemperature
-            WHERE MagmaTemperature.WRTemp = WallRockTemperature.WRTemp
-            LIMIT 1
-        )
-        WHERE WRTemp IS NOT NULL
-    ''')
+                   UPDATE WallRockTemperature
+                   SET MagmaTempID = (SELECT MagmaTempID
+                                      FROM MagmaTemperature
+                                      WHERE MagmaTemperature.WRTemp = WallRockTemperature.WRTemp
+                       LIMIT 1
+                       )
+                   WHERE WRTemp IS NOT NULL
+                   ''')
 
     cursor.execute('''
-        UPDATE MagmaTemperature
-        SET FeOT = (SELECT FeO + 0.8998 * Fe2O3
-                    FROM MagmaTemperature)
-    ''')
+                   UPDATE MagmaTemperature
+                   SET FeOT = (SELECT FeO + 0.8998 * Fe2O3
+                               FROM MagmaTemperature)
+                   ''')
 
     cursor.execute('''
-        UPDATE MagmaTemperature
-        SET Fe2O3T = (SELECT Fe2O3 + 1.111 * FeO
-                    FROM MagmaTemperature)
-    ''')
+                   UPDATE MagmaTemperature
+                   SET Fe2O3T = (SELECT Fe2O3 + 1.111 * FeO
+                                 FROM MagmaTemperature)
+                   ''')
 
     cursor.execute('''
-        UPDATE MagmaTemperature
-        SET Mghashtag = (SELECT (MgO / 40.30) / (MgO / 40.30 + FeO/71.85) * 100
-                    FROM MagmaTemperature)
-    ''')
+                   UPDATE MagmaTemperature
+                   SET Mghashtag = (SELECT (MgO / 40.30) / (MgO / 40.30 + FeO / 71.85) * 100
+                                    FROM MagmaTemperature)
+                   ''')
 
     cursor.execute('''
-        UPDATE MagmaTemperature
-        SET TotalAlkalis = (SELECT Na2O + K2O
-                    FROM MagmaTemperature)
-    ''')
+                   UPDATE MagmaTemperature
+                   SET TotalAlkalis = (SELECT Na2O + K2O
+                                       FROM MagmaTemperature)
+                   ''')
 
     cursor.execute('''
-        UPDATE MagmaTemperature
-        SET ANK = (SELECT (Al2O3 / 101.961) / (Na2O / 61.979 + K2O / 94.195)
-                    FROM MagmaTemperature)
-    ''')
+                   UPDATE MagmaTemperature
+                   SET ANK = (SELECT (Al2O3 / 101.961) / (Na2O / 61.979 + K2O / 94.195)
+                              FROM MagmaTemperature)
+                   ''')
 
     cursor.execute('''
-        UPDATE MagmaTemperature
-        SET ACNK = (SELECT (Al2O3 / 101.961) / (CaO / 56.079 + Na2O / 61.979 + K2O / 94.195)
-                    FROM MagmaTemperature)
-    ''')
+                   UPDATE MagmaTemperature
+                   SET ACNK = (SELECT (Al2O3 / 101.961) / (CaO / 56.079 + Na2O / 61.979 + K2O / 94.195)
+                               FROM MagmaTemperature)
+                   ''')
 
     cursor.execute('''
-        UPDATE WallRockTemperature
-        SET MagmaTemp = (
-            SELECT MagmaTemp 
-            FROM MagmaTemperature
-            WHERE MagmaTemperature.MagmaTempID = WallRockTemperature.MagmaTempID
-            LIMIT 1
-        )
-        WHERE MagmaTemp IS NOT NULL
-    ''')
+                   UPDATE WallRockTemperature
+                   SET MagmaTemp = (SELECT MagmaTemp
+                                    FROM MagmaTemperature
+                                    WHERE MagmaTemperature.MagmaTempID = WallRockTemperature.MagmaTempID
+                       )
+                   WHERE MagmaTempID IS NOT NULL
+                   ''')
 
     conn.commit()
     conn.close()
 
+
+class PlotCanvas(FigureCanvas):
+    def __init__(self, parent=None):
+        fig = Figure(figsize=(8, 4))
+        self.ax = fig.add_subplot(111)
+        super().__init__(fig)
+        self.setParent(parent)
+
+    @debug_log
+    def plot(self, y_data, y_label, x_data, x_label):
+        self.ax.clear()
+        max_len = max(len(x_data), len(y_data))
+        if len(x_data) < max_len:
+            x_data = np.concatenate([x_data, np.full(max_len - len(x_data), np.nan)])
+        if len(y_data) < max_len:
+            y_data = np.concatenate([y_data, np.full(max_len - len(y_data), np.nan)])
+        self.ax.plot(x_data, y_data, marker='o')
+        self.ax.set_xlabel(x_label)
+        self.ax.set_ylabel(y_label)
+        self.ax.set_title(f'{y_label} vs {x_label}')
+        self.draw()
+
+    def flip_x_axis(self):
+        self.ax.invert_xaxis()
+        self.draw()
+
+    def flip_y_axis(self):
+        self.ax.invert_yaxis()
+        self.draw()
+
+
+class MainWindow(QtWidgets.QMainWindow, Ui_MainWindow):
+    def __init__(self, *args, obj=None, **kwargs):
+        super().__init__(*args, **kwargs)
+        self.setupUi(self)
+        self.fields = get_wallrocktemperature_fields()
+        self.plot_canvas = PlotCanvas(self)
+        toolbar = NavigationToolbar(self.plot_canvas, self)
+
+        # Field list
+        self.field_list = QListWidget()
+        self.field_list.addItems(self.fields)
+
+        self.choose_file_btn = QtWidgets.QPushButton("Choose File")
+        self.choose_file_btn.clicked.connect(self.choose_file_button_clicked)
+
+        # Add/Remove plot buttons
+        self.add_plot_btn = QPushButton("Add Plot")
+        self.remove_plot_btn = QPushButton("Remove Plot")
+        self.add_plot_btn.clicked.connect(self.add_plot)
+        self.remove_plot_btn.clicked.connect(self.remove_plot)
+
+        # Flip x/y axis
+        self.flip_x_axis_btn = QPushButton("Flip X"
+                                           "-Axis")
+        self.flip_y_axis_btn = QPushButton("Flip Y-Axis")
+        self.flip_x_axis_btn.clicked.connect(self.plot_canvas.flip_x_axis)
+        self.flip_y_axis_btn.clicked.connect(self.plot_canvas.flip_y_axis)
+
+        # Layout
+        top_layout = QVBoxLayout()
+        bottom_layout = QVBoxLayout()
+        main_layout = QVBoxLayout()
+        top_layout.setDirection(QVBoxLayout.Direction.LeftToRight)
+        #top_layout.addWidget(self.field_list)
+        top_layout.addWidget(self.choose_file_btn)
+        top_layout.addWidget(self.add_plot_btn)
+        top_layout.addWidget(self.remove_plot_btn)
+        top_layout.addWidget(self.flip_x_axis_btn)
+        top_layout.addWidget(self.flip_y_axis_btn)
+        top_layout.addSpacing(5)
+        bottom_layout.addWidget(self.plot_canvas)
+        bottom_layout.addWidget(toolbar)
+        main_layout.addLayout(top_layout)
+        main_layout.addLayout(bottom_layout)
+        main_layout.addSpacing(5)
+        main_layout.setDirection(QVBoxLayout.Direction.TopToBottom)
+        container = QWidget()
+        container.setLayout(main_layout)
+        self.setCentralWidget(container)
+
+        self.plots = []
+
+    def add_plot(self):
+        # Select x and y fields
+        x_field, ok1 = QInputDialog.getItem(self, "Select X Field", "X Field:", self.fields, 0, False)
+        if not ok1:
+            return
+        y_field, ok2 = QInputDialog.getItem(self, "Select Y Field", "Y Field:", self.fields, 0, False)
+        if not ok2:
+            return
+        x_data = get_column_data(x_field)
+        y_data = get_column_data(y_field)
+        plot_line, = self.plot_canvas.ax.plot(x_data, y_data, marker='o', label=f"{y_field} vs {x_field}")
+        self.plots.append(plot_line)
+        self.plot_canvas.ax.set_xlabel(x_field)
+        self.plot_canvas.ax.set_ylabel(y_field)
+        self.plot_canvas.ax.legend()
+        self.plot_canvas.draw()
+
+    def remove_plot(self):
+        if self.plots:
+            plot_line = self.plots.pop()
+            plot_line.remove()
+            self.plot_canvas.ax.legend()
+            self.plot_canvas.draw()
+
+    def choose_file_button_clicked(self):
+        file_path = easygui.fileopenbox(title="Select Excel file", filetypes=["*.xlsx"])
+        if file_path:
+            try:
+                self.progress_dialog = QtWidgets.QProgressDialog("Loading data...", None, 0, 0, self)
+                self.progress_dialog.setWindowTitle("Please Wait")
+                self.progress_dialog.setLayout(QtWidgets.QVBoxLayout())
+                self.progress_dialog.setWindowModality(Qt.WindowModality.ApplicationModal)
+                self.progress_dialog.setCancelButton(None)
+                self.progress_dialog.show()
+
+                self.worker = LoadDataWorkerThread()
+                self.worker.file_path = file_path
+                self.worker.error.connect(self.on_worker_error)
+                self.worker.finished.connect(self.on_data_loaded)
+                self.worker.start()
+
+
+            except Exception as e:
+                print(f"Error loading file: {e}")
+
+    def on_worker_error(self, msg):
+        if self.progress_dialog:
+            self.progress_dialog.close()
+        print(f"Error: {msg}")
+
+    def on_data_loaded(self):
+        if self.progress_dialog:
+            self.progress_dialog.close()
+        self.fields = get_wallrocktemperature_fields()
+        self.field_list.clear()
+        self.field_list.addItems(self.fields)
+
+
+def main():
+    column_headers = ['Unnamed: 0', 'Melts Run Mode', 'Magma Chamber Process',
+                      'Magma Temperature (°C)', 'Wallrock Temperature (°C) ',
+                      'Recharge Magma Temperature (°C) (T of recharge magma when recharge event occurs)',
+                      'Total Magma Chamber Mass (grams )', 'Magma Liquid Mass (grams)',
+                      'Magma: Total Incremental Mass of Crystals (Cumulates) removed as Cumulates (grams)',
+                      'Magma: Total Cumulative Mass of Crystals (Cumulates) removed as Cumulates (grams)',
+                      'Magma: Incremental Fluid Phase Mass ',
+                      'Magma: Cumulative Fluid Phase Mass ',
+                      'Magma: Mass Fraction of H2O in Incremental Fluid Phase',
+                      'Total Recharge Magma Mass Added to Magma (grams)',
+                      'Recharge Liquid Mass (grams)',
+                      'Recharge Magma Total Mass of Crystals  (grams)',
+                      'Total Recharge Magma Fluid Phase Mass (grams)',
+                      'Recharge: Mass Fraction of H2O in Incremental Fluid Phase',
+                      'Wallrock Subsystem Mass (grams)',
+                      'Wallrock Subsystem Residual Liquid Mass ',
+                      'Wallrock Subsystem Solid (Crystal) Mass ',
+                      'Wallrock Subsystem Residual Fluid Mass ',
+                      'Incremental WR Liquid Added to Magma (grams)',
+                      'Cumulative WR LIquid Added to Magma (grams)',
+                      'Wallrock: Mass Fraction of H2O in Incremental Fluid Phase',
+                      'Magma Mineral olivine {1} : Incremental Mass (grams) Removed in this Temperature Step',
+                      'Magma olivine {1} : Total Mass (grams) Removed across all Temperature Steps',
+                      'Magma Mineral clinopyroxene {1} : Incremental Mass (grams) Removed in this Temperature Step',
+                      'Magma clinopyroxene {1} : Total Mass (grams) Removed across all Temperature Steps',
+                      'Magma Mineral feldspar {1} : Incremental Mass (grams) Removed in this Temperature Step',
+                      'Magma feldspar {1} : Total Mass (grams) Removed across all Temperature Steps',
+                      'Magma Mineral spinel {1} : Incremental Mass (grams) Removed in this Temperature Step',
+                      'Magma spinel {1} : Total Mass (grams) Removed across all Temperature Steps',
+                      'Magma Mineral orthopyroxene {1} : Incremental Mass (grams) Removed in this Temperature Step',
+                      'Magma orthopyroxene {1} : Total Mass (grams) Removed across all Temperature Steps',
+                      'Magma Mineral rhm-oxide {1} : Incremental Mass (grams) Removed in this Temperature Step',
+                      'Magma rhm-oxide {1} : Total Mass (grams) Removed across all Temperature Steps',
+                      'Recharge Magma olivine {1} : Mass (grams) Present when Recharge Magma Added to Magma ',
+                      'Recharge Magma clinopyroxene {1} : Mass (grams) Present when Recharge Magma Added to Magma ',
+                      'Recharge Magma feldspar {1} : Mass (grams) Present when Recharge Magma Added to Magma ',
+                      'Wallrock Mineral Mass (grams):  orthopyroxene {1} ',
+                      'Wallrock Mineral Mass (grams):  biotite {1} ',
+                      'Wallrock Mineral Mass (grams):  feldspar {1} ',
+                      'Wallrock Mineral Mass (grams):  feldspar {2} ',
+                      'Wallrock Mineral Mass (grams):  quartz {1} ',
+                      'Wallrock Mineral Mass (grams):  spinel {1} ',
+                      'Wallrock Mineral Mass (grams):  rhm-oxide {1} ',
+                      'Wallrock Mineral Mass (grams):  apatite {1} ',
+                      'Magma Melt SiO2 (wt. %)', 'Magma Melt TiO2 (wt. %)',
+                      'Magma Melt Al2O3 (wt. %)', 'Magma Melt Fe2O3 (wt. %)',
+                      'Magma Melt Cr2O3 (wt. %)', 'Magma Melt FeO (wt. %)',
+                      'Magma Melt MnO (wt. %)', 'Magma Melt MgO (wt. %)',
+                      'Magma Melt NiO (wt. %)', 'Magma Melt CoO (wt. %)',
+                      'Magma Melt  CaO (wt. %)', 'Magma Melt Na2O (wt. %)',
+                      'Magma Melt K2O (wt. %)', 'Magma Melt P2O5 (wt. %)',
+                      'Magma Melt H2O (wt. %)', 'Magma Melt CO2 (wt. %)',
+                      'Recharge Magma Melt SiO2 (wt. %)', 'Recharge Magma Melt TiO2 (wt. %)',
+                      'Recharge Magma Melt Al2O3 (wt. %)',
+                      'Recharge  Magma Melt Fe2O3 (wt. %)',
+                      'Recharge Magma Melt Cr2O3 (wt. %)', 'Recharge Magma Melt FeO (wt. %)',
+                      'Recharge Magma Melt MnO (wt. %)', 'Recharge Magma Melt MgO (wt. %)',
+                      'Recharge  Magma Melt NiO (wt. %)', 'Recharge Magma Melt CoO (wt. %)',
+                      'Recharge Magma Melt  CaO (wt. %)', 'Recharge  Magma Melt Na2O (wt. %)',
+                      'Recharge Magma Melt K2O (wt. %)', 'Recharge Magma Melt P2O5 (wt. %)',
+                      'Recharge  Magma Melt H2O (wt. %)', 'Recharge  Magma Melt CO2 (wt. %)',
+                      'Mass Fraction Oxygen in Recharge Magma', 'Wallrock Melt SiO2 (wt. %)',
+                      'Wallrock Melt TiO2 (wt. %)', 'Wallrock Melt Al2O3 (wt. %)',
+                      'Wallrock Melt Fe2O3 (wt. %)', 'Wallrock  Melt Cr2O3 (wt. %)',
+                      'Wallrock  Melt FeO (wt. %)', 'Wallrock  Melt MnO (wt. %)',
+                      'Wallrock  Melt MgO (wt. %)', 'Wallrock  Melt NiO (wt. %)',
+                      'Wallrock Melt CoO (wt. %)', 'Wallrock  Melt  CaO (wt. %)',
+                      'Wallrock Melt Na2O (wt. %)', 'Wallrock Melt K2O (wt. %)',
+                      'Wallrock Melt P2O5 (wt. %)', 'Wallrock  Melt H2O (wt. %)',
+                      'Wallrock  Melt CO2 (wt. %)']
 
     app = QtWidgets.QApplication(sys.argv)
     window = MainWindow()
