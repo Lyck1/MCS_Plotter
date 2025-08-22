@@ -7,7 +7,6 @@
 from PyQt6 import QtCore, QtWidgets, QtGui
 from PyQt6.QtWidgets import QComboBox, QStyledItemDelegate
 
-from debug_logging import debug_log
 
 
 class CheckableComboBox(QComboBox):
@@ -18,7 +17,6 @@ class CheckableComboBox(QComboBox):
         self.setItemDelegate(QStyledItemDelegate())
         self.checked_items = set()
 
-    @debug_log
     def handle_item_pressed(self, index):
         item = self.model().itemFromIndex(index)
         if item.checkState() == QtCore.Qt.CheckState.Checked:
@@ -28,24 +26,20 @@ class CheckableComboBox(QComboBox):
             item.setCheckState(QtCore.Qt.CheckState.Checked)
             self.checked_items.add(item.text())
 
-    @debug_log
     def addItem(self, text):
         super().addItem(text)
         item = self.model().item(self.count() - 1, 0)
         item.setCheckState(QtCore.Qt.CheckState.Unchecked)
 
-    @debug_log
     def addItems(self, texts):
         for text in texts:
             self.addItem(text)
 
-    @debug_log
     def getCheckedItems(self):
         return list(self.checked_items)
 
 
 class Ui_MainWindow(object):
-    @debug_log
     def setupUi(self, MainWindow):
         MainWindow.setObjectName("MainWindow")
         MainWindow.resize(985, 659)
@@ -91,7 +85,6 @@ class Ui_MainWindow(object):
         self.retranslateUi(MainWindow)
         QtCore.QMetaObject.connectSlotsByName(MainWindow)
 
-    @debug_log
     def retranslateUi(self, MainWindow):
         _translate = QtCore.QCoreApplication.translate
         MainWindow.setWindowTitle(_translate("MainWindow", "MainWindow"))
