@@ -33,7 +33,7 @@ class MainWindow(QtWidgets.QMainWindow):
 
     def plot_fields(self):
         # Show dialog to select X and Y from available fields
-        if self.model.get_FileNR() is None:
+        if self.controller.get_FileNR() is None:
             self.view.show_message("Please select a file first!")
             return
         x_field, ok_x = QInputDialog.getItem(self, "Select X Field", "X Axis:", self.model.get_fields(), 0, False)
@@ -143,20 +143,15 @@ class PlotCanvas(FigureCanvas):
         fig = Figure(figsize=(10, 6))
         self.ax = fig.add_subplot(111)
         super().__init__(fig)
-        #self.setParent(parent)
+        self.plots = []
 
-    def plot(self, x_data, y_data, x_label, y_label):
-        self.ax.clear()
-        max_len = max(len(x_data), len(y_data))
-        if len(x_data) < max_len:
-            x_data = np.concatenate([x_data, np.full(max_len - len(x_data), np.nan)])
-        if len(y_data) < max_len:
-            y_data = np.concatenate([y_data, np.full(max_len - len(y_data), np.nan)])
-        self.ax.plot(x_data, y_data, marker='o')
-        self.ax.grid()
-        self.ax.set_xlabel(x_label)
-        self.ax.set_ylabel(y_label)
-        self.ax.set_title(f'{y_label} vs {x_label}')
+    def scatter_plot(self, x_data, y_data, x_field, y_field):
+        plot_line = self.ax.scatter(x_data, y_data, marker='o', label=f"{y_field} vs {x_field}")
+        self.plots.append(plot_line)
+        self.ax.set_xlabel(x_field.split('.')[-1])
+        self.ax.set_ylabel(y_field.split('.')[-1])
+        self.ax.legend()
+        self.ax.yaxis.grid(True)
         self.draw()
 
     def flip_x_axis(self):

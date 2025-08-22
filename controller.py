@@ -1,5 +1,7 @@
 import numpy as np
 from PyQt6.QtWidgets import QFileDialog, QMessageBox, QInputDialog
+
+import views
 from models import LoadDataWorkerThread
 
 
@@ -18,7 +20,6 @@ class AppController:
         )
         if file_path:
             try:
-                # For large files, you might use threading here.
                 self._current_file_path = file_path
                 self.load_data_async(file_path)
 
@@ -56,17 +57,13 @@ class AppController:
             x_data = self.model.get_column_userdata(x_field)
             y_data = self.model.get_column_userdata(y_field)
         max_len = max(len(x_data), len(y_data))
+
         if len(x_data) < max_len:
             x_data = np.concatenate([x_data, np.full(max_len - len(x_data), np.nan)])
         if len(y_data) < max_len:
             y_data = np.concatenate([y_data, np.full(max_len - len(y_data), np.nan)])
-        plot_line = self.view.plot_canvas.ax.scatter(x_data, y_data, marker='o', label=f"{y_field} vs {x_field}")
-        self.view.plots.append(plot_line)
-        self.view.plot_canvas.ax.set_xlabel(x_field.split('.')[-1])
-        self.view.plot_canvas.ax.set_ylabel(y_field.split('.')[-1])
-        self.view.plot_canvas.ax.legend()
-        self.view.plot_canvas.ax.yaxis.grid(True)
-        self.view.plot_canvas.draw()
+        self.view.plot_canvas.scatter_plot(x_data, y_data, x_field, y_field)
+
 
     def clear_plot(self):
         self.view.clear_plot()
@@ -79,3 +76,6 @@ class AppController:
 
     def on_dialog_action(self, message, parent_widget):
         QMessageBox.information(parent_widget, "Info", message)
+
+    def get_FileNR(self):
+        return self.model.get_FileNR()
