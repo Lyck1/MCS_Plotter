@@ -1,4 +1,6 @@
 import sqlite3
+import sys
+import os
 import pandas as pd
 from PyQt6.QtCore import QThread, pyqtSignal
 
@@ -50,7 +52,7 @@ class DataModel:
             return None
 
         filtered_records = df[present_columns].to_records(index=False)
-        conn = sqlite3.connect('database_prototype.db')
+        conn = sqlite3.connect(self.resourcePath('database.db'))
         cursor = conn.cursor()
         sql = f'''
             INSERT INTO UserData
@@ -538,7 +540,7 @@ class DataModel:
         wallrock_filtered = wallrock_filter[wallrock_columns_present].to_records(index=False)
 
 
-        conn = sqlite3.connect('database_prototype.db')
+        conn = sqlite3.connect(self.resourcePath('database.db'))
         cursor = conn.cursor()
 
 
@@ -616,7 +618,7 @@ class DataModel:
 
     def get_fields(self):
         try:
-            with sqlite3.connect('database_prototype.db') as conn:
+            with sqlite3.connect(self.resourcePath('database.db')) as conn:
                 cursor = conn.cursor()
                 fields = []
                 for table in ['WallRockTemperature', 'MagmaTemperature', 'UserData']:
@@ -639,7 +641,7 @@ class DataModel:
                 query = f"SELECT {field} FROM {table} WHERE FileNR = ? ORDER BY {pk}"
             elif table == 'UserData':
                 query = f"SELECT {field} FROM {table} WHERE FileNR = ?"
-            with sqlite3.connect('database_prototype.db') as conn:
+            with sqlite3.connect(self.resourcePath('database.db')) as conn:
                 df = pd.read_sql_query(query, conn, params=(current_file,))
             return df[field].values
         except Exception as e:
@@ -650,7 +652,7 @@ class DataModel:
         try:
             table, field = table_field.split('.')
             query = f"SELECT {field} FROM {table}"
-            with sqlite3.connect('database_prototype.db') as conn:
+            with sqlite3.connect(self.resourcePath('database.db')) as conn:
                 df = pd.read_sql_query(query, conn)
             return df[field].values
         except Exception as e:
@@ -676,9 +678,9 @@ class DataModel:
         user_data['FileNR'] = str(self.file_count)
         return user_data
 
-    @staticmethod
-    def empty_db():
-        conn = sqlite3.connect('database_prototype.db')
+
+    def empty_db(self):
+        conn = sqlite3.connect(self.resourcePath('database.db'))
         cursor = conn.cursor()
         cursor.execute('''DELETE FROM MagmaTemperature''')
         cursor.execute('''DELETE FROM WallRockTemperature''')
@@ -687,7 +689,7 @@ class DataModel:
         conn.close()
 
     def get_FileNR(self):
-        conn = sqlite3.connect('database_prototype.db')
+        conn = sqlite3.connect(self.resourcePath('database.db'))
         cursor = conn.cursor()
         cursor.execute('''SELECT MAX(FileNR) FROM MagmaTemperature''')
         magma_filenr_max = cursor.fetchone()[0]
@@ -706,6 +708,14 @@ class DataModel:
             return int(user_filenr_max)
         else:
             return None
+
+    def resourcePath(self,relativePath):
+        try:
+            basePath = sys._MEIPASS
+        except Exception:
+            basePath = os.path.abspath(".")
+
+        return str(os.path.join(basePath, relativePath))
 
 class LoadDataWorkerThread(QThread):
     finished = pyqtSignal(object)
