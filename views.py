@@ -32,14 +32,15 @@ class MainWindow(QtWidgets.QMainWindow):
         self.controller.choose_file(self)
 
     def plot_fields(self):
+        FileNR = self.view.get_current_item()
         # Show dialog to select X and Y from available fields
         if self.controller.get_FileNR() is None:
             self.view.show_message("Please select a file first!")
             return
-        x_field, ok_x = QInputDialog.getItem(self, "Select X Field", "X Axis:", self.model.get_fields(), 0, False)
+        x_field, ok_x = QInputDialog.getItem(self, "Select X Field", "X Axis:", self.controller.get_fields(FileNR), 0, False)
         if not ok_x:
             return
-        y_field, ok_y = QInputDialog.getItem(self, "Select Y Field", "Y Axis:", self.model.get_fields(), 0, False)
+        y_field, ok_y = QInputDialog.getItem(self, "Select Y Field", "Y Axis:", self.model.get_fields(FileNR), 0, False)
         if not ok_y:
             return
         self.controller.add_plot(x_field, y_field)

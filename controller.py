@@ -41,7 +41,7 @@ class AppController:
         if file_path is not None:
             self.view.update_fields(file_path, file_nr)
         main_window = self.view.parent()
-        main_window.fields = self.model.get_fields()
+        main_window.fields = self.model.get_fields(file_nr)
         self.view.show_message("Data loaded successfully!")
 
     def _on_worker_error(self, error_message):
@@ -64,6 +64,8 @@ class AppController:
             y_data = np.concatenate([y_data, np.full(max_len - len(y_data), np.nan)])
         self.view.plot_canvas.scatter_plot(x_data, y_data, x_field, y_field)
 
+    def get_fields(self, current_file):
+        return self.model.get_fields(current_file)
 
     def clear_plot(self):
         self.view.clear_plot()

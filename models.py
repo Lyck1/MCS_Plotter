@@ -617,7 +617,7 @@ class DataModel:
         conn.commit()
         conn.close()
 
-    def get_fields(self):
+    def get_fields(self, current_file):
         try:
             with sqlite3.connect(self.resourcePath('database.db')) as conn:
                 cursor = conn.cursor()
@@ -626,7 +626,8 @@ class DataModel:
                     cursor.execute(f"PRAGMA table_info({table})")
                     columns = [row[1] for row in cursor.fetchall()][2:]
                     for col in columns:
-                        cursor.execute(f"SELECT 1 FROM {table} WHERE {col} IS NOT NULL LIMIT 1")
+                        cursor.execute(f"SELECT 1 FROM {table} WHERE FileNR = ? AND {col} IS NOT NULL LIMIT 1"
+                                       , (current_file,))
                         if cursor.fetchone():
                             fields.append(f"{table}.{col}")
                 return fields
@@ -730,6 +731,6 @@ class LoadDataWorkerThread(QThread):
     def run(self):
         try:
             self.model.load_data(self.file_path)
-            self.finished.emit(self.model.get_fields())
+            self.finished.emit(self.model.get_fields(DataModel.get_FileNR(self.model)))
         except Exception as e:
             self.error.emit(f"Error: {e}")
