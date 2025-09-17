@@ -1,8 +1,8 @@
 import numpy as np
-from PyQt6 import QtWidgets, QtCore
+from PyQt6 import QtWidgets
 from PyQt6.QtCore import Qt
 from PyQt6.QtWidgets import (
-    QWidget, QVBoxLayout, QHBoxLayout, QListWidget, QPushButton, QProgressDialog, QLabel, QBoxLayout, QSizePolicy,
+    QWidget, QVBoxLayout, QHBoxLayout, QListWidget, QPushButton, QLabel, QSizePolicy,
     QInputDialog,
 )
 from matplotlib.backends.backend_qtagg import NavigationToolbar2QT as NavigationToolbar

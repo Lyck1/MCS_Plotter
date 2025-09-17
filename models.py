@@ -23,7 +23,7 @@ class DataModel:
                 excel_sheets = pd.read_excel(file_path, sheet_name=None)
                 for sheet_name, df in excel_sheets.items():
                     # Only call if required columns are present
-                    if any(col in df.columns for col in ["SiO2", "TiO2", "Al2O3", "FeOtot", "MnO", "CaO", "Na2O", "K2O", "P2O5", ]):  # basic heuristic
+                    if any(col in df.columns for col in ["SiO2", "TiO2", "Al2O3", "FeOtot", "MnO", "MgO", "CaO", "Na2O", "K2O", "P2O5", ]):  # basic heuristic
                         self.load_user_data(df)
             except Exception as e:
                 print(f'Not a valid user data file: {e}')
@@ -37,6 +37,7 @@ class DataModel:
             "Al2O3",
             "FeOtot",
             "MnO",
+            "MgO",
             "CaO",
             "Na2O",
             "K2O",
