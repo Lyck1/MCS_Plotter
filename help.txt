@@ -1,0 +1,21 @@
+The MCS plotter works as following:
+
+1. Add suitable file, either a MSC excel output file
+    or a userdata excel file where column headers contain any of these names:
+    ["SiO2", "TiO2", "Al2O3", "FeOtot", "MnO", "MgO", "CaO", "Na2O", "K2O", "P2O5"]
+
+2. Click on the file you want to plot.
+
+3. Click "Add Plot" and choose x and y axis.
+
+4. "Remove Plot" clears the figure
+
+5. The figure button underneath the figure lets you chose title and name of x and
+    y labels plus limit values.
+
+6. The save button lets you save the figure as any of the filetypes listed below.
+    The user simply needs to choose a name and underneath the name choose the filetype.
+    png, jpeg, ps, pgf, eps, svg, PDF, webp, tif or rgba
+
+7. The rest of the buttons underneath the figure lets the user zoom in, zoom out,
+    pan the figure and reset the figure to original size.

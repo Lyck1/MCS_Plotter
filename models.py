@@ -4,7 +4,6 @@ import os
 import pandas as pd
 from PyQt6.QtCore import QThread, pyqtSignal
 
-
 class DataModel:
 
     def __init__(self):
@@ -19,11 +18,11 @@ class DataModel:
         except Exception as e:
             print(f'Not a valid MCS file: {e}, trying user data file')
             try:
-                # Load all sheets as DataFrames
+                # Load all sheets, could be time-consuming
                 excel_sheets = pd.read_excel(file_path, sheet_name=None)
                 for sheet_name, df in excel_sheets.items():
-                    # Only call if required columns are present
-                    if any(col in df.columns for col in ["SiO2", "TiO2", "Al2O3", "FeOtot", "MnO", "MgO", "CaO", "Na2O", "K2O", "P2O5", ]):  # basic heuristic
+                    # Only call if ANY of the required columns are present
+                    if any(col in df.columns for col in ["SiO2", "TiO2", "Al2O3", "FeOtot", "MnO", "MgO", "CaO", "Na2O", "K2O", "P2O5", ]):
                         self.load_user_data(df)
             except Exception as e:
                 print(f'Not a valid user data file: {e}')
@@ -46,11 +45,11 @@ class DataModel:
 
         df = self.set_user_file_count(df)
 
-        present_columns = [col for col in user_data_columns if col in df.columns]
-
-        if not present_columns:
-            print("No valid user data columns found in provided sheet.")
-            return None
+        df.columns = [
+            next((substr for substr in user_data_columns if substr in col), col)
+            for col in df.columns
+        ]
+        present_columns = [col for col in df.columns if col in user_data_columns]
 
         filtered_records = df[present_columns].to_records(index=False)
         conn = sqlite3.connect(self.resourcePath('database.db'))
@@ -572,39 +571,39 @@ class DataModel:
 
         cursor.execute('''
                        UPDATE MagmaTemperature
-                       SET FeOT = (SELECT FeO + 0.8998 * Fe2O3
-                                   FROM MagmaTemperature)
-                       ''')
+                       SET FeOT = FeO + 0.8998 * Fe2O3
+                       WHERE FileNR = ?
+                       ''', (self.file_count,))
 
         cursor.execute('''
                        UPDATE MagmaTemperature
-                       SET Fe2O3T = (SELECT Fe2O3 + 1.111 * FeO
-                                     FROM MagmaTemperature)
-                       ''')
+                       SET Fe2O3T = Fe2O3 + 1.111 * FeO
+                       WHERE FileNR = ?
+                       ''', (self.file_count,))
 
         cursor.execute('''
                        UPDATE MagmaTemperature
-                       SET Mghashtag = (SELECT (MgO / 40.30) / (MgO / 40.30 + FeO / 71.85) * 100
-                                        FROM MagmaTemperature)
-                       ''')
+                       SET Mghashtag = (MgO / 40.30) / (MgO / 40.30 + FeO / 71.85) * 100
+                       WHERE FileNR = ?
+                       ''', (self.file_count,))
 
         cursor.execute('''
                        UPDATE MagmaTemperature
-                       SET TotalAlkalis = (SELECT Na2O + K2O
-                                           FROM MagmaTemperature)
-                       ''')
+                       SET TotalAlkalis = Na2O + K2O
+                       WHERE FileNR = ?
+                       ''', (self.file_count,))
 
         cursor.execute('''
                        UPDATE MagmaTemperature
-                       SET ANK = (SELECT (Al2O3 / 101.961) / (Na2O / 61.979 + K2O / 94.195)
-                                  FROM MagmaTemperature)
-                       ''')
+                       SET ANK = (Al2O3 / 101.961) / (Na2O / 61.979 + K2O / 94.195)
+                       WHERE FileNR = ?
+                       ''', (self.file_count,))
 
         cursor.execute('''
                        UPDATE MagmaTemperature
-                       SET ACNK = (SELECT (Al2O3 / 101.961) / (CaO / 56.079 + Na2O / 61.979 + K2O / 94.195)
-                                   FROM MagmaTemperature)
-                       ''')
+                       SET ACNK = (Al2O3 / 101.961) / (CaO / 56.079 + Na2O / 61.979 + K2O / 94.195)
+                       WHERE FileNR = ?
+                       ''', (self.file_count,))
 
         cursor.execute('''
                        UPDATE WallRockTemperature

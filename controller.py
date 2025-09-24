@@ -1,7 +1,6 @@
 import numpy as np
-from PyQt6.QtWidgets import QFileDialog, QMessageBox, QInputDialog
+from PyQt6.QtWidgets import QFileDialog, QMessageBox
 
-import views
 from models import LoadDataWorkerThread
 
 
@@ -81,3 +80,6 @@ class AppController:
 
     def get_FileNR(self):
         return self.model.get_FileNR()
+
+    def resourcePath(self, relative_path):
+        return self.model.resourcePath(relative_path)
