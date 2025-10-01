@@ -1,9 +1,8 @@
-import numpy as np
-from PyQt6 import QtWidgets, QtCore
+from PyQt6 import QtWidgets
 from PyQt6.QtCore import Qt
 from PyQt6.QtWidgets import (
-    QWidget, QVBoxLayout, QHBoxLayout, QListWidget, QPushButton, QProgressDialog, QLabel, QBoxLayout, QSizePolicy,
-    QInputDialog,
+    QWidget, QVBoxLayout, QHBoxLayout, QListWidget, QPushButton, QLabel, QSizePolicy,
+    QInputDialog, QMessageBox,
 )
 from matplotlib.backends.backend_qtagg import NavigationToolbar2QT as NavigationToolbar
 from matplotlib.backends.backend_qtagg import FigureCanvasQTAgg as FigureCanvas
@@ -20,7 +19,8 @@ class MainWindow(QtWidgets.QMainWindow):
 
         self.setCentralWidget(self.view)
 
-        # Connect signals to slots
+        # Connect signals to buttons
+        self.view.help_button.clicked.connect(self.show_help_message)
         self.view.choose_file_btn.clicked.connect(self.choose_file)
         self.view.add_plot_btn.clicked.connect(self.plot_fields)
         self.view.remove_plot_btn.clicked.connect(self.view.plot_canvas.clear_plot)
@@ -28,39 +28,50 @@ class MainWindow(QtWidgets.QMainWindow):
         self.view.flip_y_axis_btn.clicked.connect(self.view.plot_canvas.flip_y_axis)
 
     def choose_file(self):
-        # Delegate to controller
         self.controller.choose_file(self)
 
     def plot_fields(self):
-        # Show dialog to select X and Y from available fields
+        FileNR = self.view.get_current_item()
+        # Take fields for x and y via dialog
         if self.controller.get_FileNR() is None:
             self.view.show_message("Please select a file first!")
             return
-        x_field, ok_x = QInputDialog.getItem(self, "Select X Field", "X Axis:", self.model.get_fields(), 0, False)
+        x_field, ok_x = QInputDialog.getItem(self, "Select X Field", "X Axis:", self.controller.get_fields(FileNR), 0, False)
         if not ok_x:
             return
-        y_field, ok_y = QInputDialog.getItem(self, "Select Y Field", "Y Axis:", self.model.get_fields(), 0, False)
+        y_field, ok_y = QInputDialog.getItem(self, "Select Y Field", "Y Axis:", self.model.get_fields(FileNR), 0, False)
         if not ok_y:
             return
         self.controller.add_plot(x_field, y_field)
 
+    def show_help_message(self):
+        try:
+            with open(self.controller.resourcePath('help.txt'), 'r') as file:
+                content = file.read()
+                msg_box = QMessageBox()
+                msg_box.setWindowTitle("File Content")
+                msg_box.setText(content)
+                msg_box.exec()
+        except Exception as e:
+            print(f"Error: {e}")
 
 class MainView(QtWidgets.QMainWindow):
     def __init__(self, plot_canvas, *args, **kwargs):
         super().__init__(*args, **kwargs)
         self.progress_dialog = None
-        self.setWindowTitle("Magma Data Viewer")  # Or any appropriate title
+        self.setWindowTitle("MCS Plotter")
 
-        # Store reference widgets, provide externally (dependency injection)
+
         self.plot_canvas = plot_canvas
         toolbar = NavigationToolbar(self.plot_canvas, self)
 
-        # Field list
+
         self.field_list = QListWidget()
         self.field_list_label = QLabel("Select a file to plot:")
 
 
-        # Buttons
+        self.help_button = QPushButton("Help")
+        self.help_button.setSizePolicy(QSizePolicy.Policy.Fixed, QSizePolicy.Policy.Fixed)
         self.choose_file_btn = QPushButton("Add File")
         self.choose_file_btn.setSizePolicy(QSizePolicy.Policy.Fixed, QSizePolicy.Policy.Fixed)
         self.add_plot_btn = QPushButton("Add Plot")
@@ -72,7 +83,7 @@ class MainView(QtWidgets.QMainWindow):
         self.flip_y_axis_btn = QPushButton("Flip Y-Axis")
         self.flip_y_axis_btn.setSizePolicy(QSizePolicy.Policy.Fixed, QSizePolicy.Policy.Fixed)
 
-        # Layouts
+
         layout = QHBoxLayout()
         left_layout = QVBoxLayout()
         left_up_layout = QHBoxLayout()
@@ -83,6 +94,7 @@ class MainView(QtWidgets.QMainWindow):
 
         right_layout.addWidget(self.plot_canvas)
         right_layout.addWidget(toolbar)
+        left_up_layout.addWidget(self.help_button)
         left_up_layout.addWidget(self.choose_file_btn)
         left_up_layout.addStretch()
         left_up_layout.addWidget(self.field_list_label)
@@ -125,7 +137,6 @@ class MainView(QtWidgets.QMainWindow):
     def show_message(self, message):
         alert = QtWidgets.QMessageBox
         alert.information(self, "Message", message)
-
 
     def close_progress(self):
         self.progress_dialog.close()
